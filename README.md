@@ -1,10 +1,21 @@
 # Robinhood quarterly earnings model
 
+**[Open the live app](https://sashun8.github.io/robinhood-earnings-model/)**
+
 Independent student project. Not affiliated with Robinhood, not investment advice.
 
 ![Overview page: revenue, expenses and net income by quarter](docs/desktop-browser-overview.png)
 
-Open **app/index.html** in a modern browser. Keep the app folder together. It runs offline with no server, build, installation, web fonts or third-party scripts.
+A small web app that turns Robinhood's SEC filings into 27 quarters of comparable results, explains what moved net income between any two of them, and forecasts the next four.
+
+**What it shows**
+
+- In Q3 2026 revenue rose $116m from Q2 but net income fell $93m. Other nonoperating income swung by $195m, from a $135m gain to a $60m loss.
+- The forecast is only partly useful, and the backtest says so. Compared with assuming nothing changes, the base case had lower average error for net income at all four horizons and for revenue at three and four quarters. It was worse for revenue at one and two quarters, and for operating expenses throughout. Each test covers only 15 to 18 forecasts.
+
+## Run it
+
+Download this repo (**Code**, then **Download ZIP**), unzip it and open `app/index.html` in a modern browser. Keep the app folder together. It runs offline with no server, build, installation, web fonts or third-party scripts.
 
 - **Overview** covers Q1 2020 through Q3 2026. Choose a quarter for the KPIs and commentary. The bridge compares any two quarters in either order. Hover, focus or tap a chart column for values. On a phone, swipe across wide tables.
 - **Forecast** starts from the latest actuals. Select Low, Base or High, then move a slider to explore a custom case. Reselect a preset to reset. Backtests cover revenue, operating expenses and net income at horizons of one to four quarters.
@@ -39,8 +50,8 @@ node app/test_model.js
 node app/test_report.js
 ```
 
-Tests cover raw amounts, filing references, annual ties, dated training inputs, 729 bridges, forecast math, backtests and report interactions in a simulated DOM. The optional Pillow previews illustrate the layout. They do not verify browser rendering.
+Tests cover raw amounts, filing references, annual ties, dated training inputs, 729 bridges, forecast math, backtests and report interactions in a simulated DOM. They do not check how a browser draws the page.
 
-This project was built with AI coding tools.
+Built with AI coding tools. MIT licence.
 
 Independent student project, not affiliated with Robinhood, not investment advice.
