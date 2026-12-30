@@ -3,6 +3,7 @@ const m = require('./model.js');
 const d = require('./data.json');
 const rows = d.rows.map(m.enrich);
 const last = rows.at(-1);
+const notes = require('./notes.js');
 for (const a of rows) {
   assert.equal(m.sum([a.interest,a.balance]),a.revenue);
   assert.equal(m.sum([a.brokerage,a.marketing,a.admin,a.otherCost,a.residual]),a.opex);
@@ -31,4 +32,14 @@ for (const k of ['revenue','opex','net']) for (const h of [1,2,3,4]) {
   copy.rows.at(-1)[k]+=100;
   assert.equal(m.backtest(copy,h,k).scores.at(-1).estimate,scores.at(-1).estimate);
 }
-console.log('Passed 729 bridges, historical rollups, case ordering, base path and 12 backtest series.');
+// The hand-read filing note must agree with the extracted facts it explains.
+const [q2,q3]=[notes.from,notes.to].map(p=>rows.find(r=>r.period===p));
+assert.equal(m.clean(q3.operating-q2.operating),111);
+assert.equal(m.clean(q3.net-q2.net),-93);
+[q2,q3].forEach((r,k)=>{
+  const rest=m.clean(r.other-m.sum(notes.other.map(n=>n[k+1])));
+  assert.ok(Math.abs(rest)<10,'Most of other income should be explained');
+  assert.ok(notes.transactions[k]<r.balance);
+  assert.equal(r.refs.other[0][0],notes.filings[k][1]);
+});
+console.log('Passed the filing note, 729 bridges, historical rollups, case ordering, base path and 12 backtest series.');

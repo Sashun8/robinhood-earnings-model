@@ -38,7 +38,11 @@ function checkCSV(view,length) {
   assert.ok(saved.blob.size>100 && saved.name.endsWith('.csv'));
   return csv;
 }
-assert.match(get('main').html,/Revenue rose \$116m. Net income fell \$93m/);
+assert.match(get('main').html,/earned \$111m more in Q3 2026, but net income fell \$93m/);
+assert.match(get('why').html,/from \$580m to \$692m/);
+change('from',22);
+assert.doesNotMatch(get('why').html,/Ventures/);
+change('from',25);
 assert.match(get('bridge').html,/−195/);
 checkCSV('overview',28);
 for(let i=0;i<27;i++) {
@@ -52,6 +56,7 @@ run("location.hash='#forecast';render()");
 for(let j=0;j<3;j++) click('cases',j);
 get('input-interest').oninput({target:{value:'15'}});
 assert.match(get('projection').html,/Custom case/);
+assert.match(get('main').html,/beat “no change” in 6 of 12 tests/);
 for(const metric of ['revenue','net','opex']) for(let h=1;h<=4;h++) {
   change('metric',metric);
   change('horizon',h);

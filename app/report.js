@@ -21,9 +21,10 @@ function change(r,prev,k) {
 const opts = (values,selected) => values.map(([v,label]) =>
   `<option value="${v}" ${v===selected?'selected':''}>${label}</option>`).join('');
 const quarters = (id,label) => `<select aria-label="${label}" id="${id}">${opts(rows.map((r,i)=>[i,r.period]).reverse(),state[id])}</select>`;
-const segments = (id,values,selected) => `<div class="segments" id="${id}">${values.map(v=>
+const segments = (id,values,selected,label) => `<div class="segments" role="group" aria-label="${label}" id="${id}">${values.map(v=>
   `<button aria-pressed="${v===selected}" data-choice="${v}">${v}</button>`).join('')}</div>`;
 const heading = (title,meta,tools='') => `<div class="heading"><div><h1>${title}</h1><p class="meta">${meta}</p></div>${tools}</div>`;
+const lead = (eyebrow,title,copy,meta,tools) => `<div class="heading lead"><div class="row"><div class="eyebrow">${eyebrow}</div>${tools}</div><h1>${title}</h1><p class="deck">${copy}</p><p class="meta">${meta}</p></div>`;
 const table = (heads,body,cls='') => `<div class="scroll" tabindex="0" role="region" aria-label="${heads[0]} table"><table class="${cls}"><thead><tr>${heads.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
 function tr(label,values,cls='',highlight=-1) {
   return `<tr class="${cls}"><th scope="row">${label}</th>${values.map((v,i)=>`<td class="${i===highlight?'current':''}">${v}</td>`).join('')}</tr>`;
@@ -69,35 +70,57 @@ function plot(series,mini=false) {
       const cls=back%2?'sparse':back%4?'thin':n>12&&back%8?'wide':'';
       tick=`<span class="tick ${n>6?cls:''}" ${mini&&i===0&&!last?'style="left:0;transform:none"':''}>${mini?r.period:label}</span>`;
     }
-    return `<div tabindex="0" class="col ${i>=n/2?'right':''}" style="left:${100*i/n}%;width:${100/n}%" aria-label="${r.period}, ${text.replace('<br>',', ')}">
+    return `<div role="img" tabindex="${last?0:-1}" class="col ${i>=n/2?'right':''}" style="left:${100*i/n}%;width:${100/n}%" aria-label="${r.period}, ${text.replace('<br>',', ')}">
       <div class="bar" style="height:${Math.abs(y(0)-y(v))}%;top:${Math.min(y(0),y(v))}%"></div>
       ${mini?'':`<i class="dot" style="top:${y(r.opex)}%"></i>`}
       ${last&&!mini?`<span class="value" style="bottom:${100-y(v)}%">${number(v,1)}</span>`:''}
       ${tick}<div class="tip"><b>${r.period}</b><br>${text}</div></div>`;
   }).join('');
-  return `<div class="plot ${mini?'mini':''}">${html}</div>`;
+  return `<div class="plot ${mini?'mini':''}" role="group" aria-label="${mini?'Net income':'Revenue and operating expenses'} by quarter. Left and right arrow keys move between quarters.">${html}</div>`;
 }
 
-function brief(i) {
-  const r=rows[i], prev=rows[i-1], year=rows[i-4];
-  const move=k=>{
-    const diff=Model.clean(r[k]-prev[k]);
-    return !diff?'was flat':(diff>0?'rose ':'fell ')+money(Math.abs(diff));
-  };
-  let title='Revenue was '+money(r.revenue)+'.', copy='Net income was '+money(r.net)+'.';
-  if(prev) {
-    title=`Revenue ${move('revenue')}. Net income ${move('net')}.`;
-    const largest=Model.bridge(prev,r).sort((a,b)=>Math.abs(b.value)-Math.abs(a.value))[0];
-    const name={'Other nonoperating':'Other nonoperating income','Other & attribution':'Unclassified items and attribution',
-      'Net interest':'Net interest revenue'}[largest.label]||largest.label;
-    copy=`${name} had the largest impact on earnings (${money(largest.value,true)} versus ${prev.period}).`;
-    if(largest.label==='Other nonoperating') {
-      copy=`Other nonoperating income moved from ${money(prev.other)} in ${prev.period} to ${money(r.other)}, a ${money(Math.abs(largest.value))} ${largest.value<0?'decline':'gain'}.`;
-    }
-    if(year) copy+=` Net margin was ${percent(r.margin)}, compared with ${percent(year.margin)} a year earlier.`;
+// Headlines use whole millions. The tables keep the filed precision.
+const whole=n=>money(Math.round(n));
+const verb=n=>!Math.round(n)?'was flat':(n>0?'rose ':'fell ')+whole(Math.abs(n));
+const noted=(a,b)=>a?.period===NOTES.from&&b.period===NOTES.to;
+// The first line of the page: what happened, in one sentence.
+function finding(i) {
+  const r=rows[i],prev=rows[i-1];
+  if(!prev) return `Net income was ${whole(r.net)} on revenue of ${whole(r.revenue)} in ${r.period}.`;
+  if(noted(prev,r)) return NOTES.headline;
+  const net=Model.clean(r.net-prev.net),revenue=Model.clean(r.revenue-prev.revenue);
+  return `Net income ${verb(net)} to ${whole(r.net)} in ${r.period}, ${net*revenue<0?'while':'and'} revenue ${verb(revenue)}.`;
+}
+function deck(i) {
+  const r=rows[i],prev=rows[i-1];
+  if(!prev) return 'This is the first quarter in the data, so there is nothing earlier to compare it with.';
+  let text=`Revenue less operating expenses went from ${whole(prev.operating)} to ${whole(r.operating)}. Other nonoperating income went from ${whole(prev.other)} to ${whole(r.other)}.`;
+  if(noted(prev,r)) text+=' Most of that swing came from Robinhood’s listed venture funds. It stopped controlling the first one in June.';
+  return text;
+}
+function trendAside(i) {
+  const r=rows[i],year=rows[i-4];
+  return `<aside><h2>Net income</h2><p>${money(r.net)}, or ${percent(r.margin)} of revenue${year?`. A year earlier it was ${money(year.net)}, or ${percent(year.margin)}`:''}.</p>
+    ${plot(rows.slice(Math.max(0,i-11),i+1),true)}</aside>`;
+}
+// Beside the bridge: the filing's own split where it has been read, otherwise the largest step.
+function why(a,b,steps) {
+  if(!noted(a,b)) {
+    const largest=[...steps].sort((x,y)=>Math.abs(y.value)-Math.abs(x.value))[0];
+    if(!largest?.value) return '<div class="eyebrow">Largest step</div><h3>No change between these quarters.</h3>';
+    return `<div class="eyebrow">Largest step</div><h3>${largest.label}: ${money(largest.value,true)}</h3>
+      <p>The SEC facts file gives the amount but not the reason. The Q2 to Q3 2026 comparison adds the explanation from the filings.</p>`;
   }
-  return `<aside><div class="eyebrow">${r.period} in brief</div><h2>${title}</h2><p>${copy}</p>
-    <div class="row"><h3>Net income</h3><small>${money(r.net)}</small></div>${plot(rows.slice(Math.max(0,i-11),i+1),true)}</aside>`;
+  const totals=[a.other,b.other];
+  const rest=[1,2].map(k=>Model.clean(totals[k-1]-Model.sum(NOTES.other.map(r=>r[k]))));
+  const clean=[a,b].map((r,k)=>Model.clean(r.operating+r.other-Model.sum(NOTES.other.map(n=>n[k+1]))));
+  const line=(label,x,y,cls='')=>`<tr class="${cls}"><th scope="row">${label}</th><td>${x?amount(x,true):'—'}</td><td>${y?amount(y,true):'—'}</td></tr>`;
+  return `<div class="eyebrow">From the filings</div><h3>Why other income swung by ${money(Math.abs(b.other-a.other))}</h3>
+    <table class="split-table"><thead><tr><th scope="col">USD millions</th><th scope="col">${a.period.slice(0,2)}</th><th scope="col">${b.period.slice(0,2)}</th></tr></thead><tbody>
+    ${NOTES.other.map(r=>line(...r)).join('')}${line('Everything else, by subtraction',...rest)}${line('Other nonoperating income',...totals,'total')}</tbody></table>
+    <p>Leave out the first two lines and income before tax would have risen from ${money(clean[0])} to ${money(clean[1])}. That is my arithmetic. Robinhood’s own adjusted EBITDA, which leaves them out along with other items, rose from ${money(NOTES.adjustedEbitda[0])} to ${money(NOTES.adjustedEbitda[1])}.</p>
+    <p>Transaction-based revenue rose from ${money(NOTES.transactions[0])} to ${money(NOTES.transactions[1])}, about all of the gain in remaining revenue.</p>
+    <p class="note">Sources: ${NOTES.filings.map(([name,,url])=>`<a href="${url}">${name}</a>`).join(', ')}, adjusted EBITDA tables, revenue tables and Note 4.</p>`;
 }
 
 function waterfall() {
@@ -112,8 +135,9 @@ function waterfall() {
       return `<div class="step ${s.total?'total':''}"><span>${s.label}</span>
         <div class="track"><i style="left:${x(0)}%"></i><b class="${s.total?'':s.value>0?'gain':'loss'}" style="left:${pos}%;width:${width}%;min-width:${s.value?2:0}px"></b>
         ${i===bars.length-1?'':`<em style="left:${x(s.end)}%"></em>`}</div>
-        <span class="${!s.total&&s.value>0?'blue':''}">${amount(s.value,!s.total)}</span></div>`;
+        <span class="${s.total||!s.value?'':s.value>0?'blue':'red'}">${amount(s.value,!s.total)}</span></div>`;
     }).join('')}</div>`;
+  $('why').innerHTML=why(a,b,steps);
 }
 const historyKeys=['revenue','interest','balance','contracts','opex','brokerage','marketing','admin','otherCost','residual','sbc','operating','other','tax','nci','recon','net','margin'];
 function statement(i) {
@@ -130,12 +154,13 @@ function statement(i) {
 }
 function overview() {
   const i=state.quarter,r=rows[i],src=data.sources[r.refs.revenue[0][0]];
-  $('main').innerHTML=heading('Quarterly earnings',`USD millions · ${src.form} filed ${src.filed}${r.refs.revenue.length>1?' · Derived quarter':''}`,quarters('quarter','Reporting quarter'))+
-    kpis(i)+`<section class="split"><div><div class="row"><h2>Revenue and expenses</h2>${segments('range',['8Q','12Q','20Q'],state.range+'Q')}</div>
-      <div class="legend"><span>Revenue</span><span>Operating expenses</span><small>USD millions</small></div><div id="trend"></div></div>${brief(i)}</section>
-      <section><div class="row"><h2>Earnings bridge</h2><div class="controls">
+  $('main').innerHTML=lead(`Quarterly earnings · ${r.period}`,finding(i),deck(i),
+    `${src.form} filed ${src.filed}${r.refs.revenue.length>1?' · Derived quarter':''} · Dollar amounts in millions`,quarters('quarter','Reporting quarter'))+
+    kpis(i)+`<section><div class="row"><h2>What moved net income</h2><div class="controls">
         <label class="control">From ${quarters('from','Bridge start')}</label><label class="control">To ${quarters('to','Bridge end')}</label></div></div>
-        <div id="bridge" aria-live="polite"></div></section>`+statement(i);
+        <div class="split explain"><div id="bridge" aria-live="polite"></div><aside id="why"></aside></div></section>
+      <section class="split"><div><div class="row"><h2>Revenue and expenses</h2>${segments('range',['8Q','12Q','20Q'],state.range+'Q','Quarters shown')}</div>
+      <div class="legend"><span>Revenue</span><span>Operating expenses</span><small>USD millions</small></div><div id="trend"></div></div>${trendAside(i)}</section>`+statement(i);
   const trend=()=>{ $('trend').innerHTML=plot(rows.slice(Math.max(0,i-state.range+1),i+1)); };
   trend();
   waterfall();
@@ -186,18 +211,32 @@ function scores() {
       tr(r.period,[r.origin,amount(r.estimate),amount(r.actual),amount(r.error,true),amount(r.flatError,true)],'',3)).join(''))}</div>
     <p class="note">Error = estimate minus actual, in USD millions. A positive error means the estimate was too high. Each test recalculates the base case using facts available at that filing date. Slider edits affect only future estimates.</p>`;
 }
+const metrics=['revenue','opex','net'];
+function verdict() {
+  const grid=metrics.map(k=>[k,[1,2,3,4].map(h=>Model.backtest(data,h,k))]);
+  const wins=grid.flatMap(g=>g[1]).filter(r=>r.mae<r.flat).length;
+  const body=grid.map(([k,list])=>tr(Model.lines[k],list.map(r=>{
+    const good=r.mae<r.flat;
+    return `<span class="${good?'blue':'red'}"><b>${good?'Better':'Worse'}</b></span><small>${number(r.mae,0)} vs ${number(r.flat,0)}</small>`;
+  }))).join('');
+  return {wins,html:table(['Average miss, $m',...[1,2,3,4].map(h=>h+'Q ahead')],body,'verdict')};
+}
 function forecastPage() {
-  $('main').innerHTML=heading('Four-quarter forecast',`From ${latest.period} actuals · USD millions · Independent estimates`,
-    segments('cases',['Low','Base','High'],state.scenario))+
+  const record=verdict();
+  $('main').innerHTML=heading('Four-quarter forecast',`Use this to test assumptions, not to predict. In past quarters the base case beat “no change” in ${record.wins} of 12 tests, and lost on revenue one and two quarters ahead.`,
+    segments('cases',['Low','Base','High'],state.scenario,'Forecast case'))+
     `<section class="split forecast"><div><h2>Assumptions</h2>
-      <p class="note">Quarterly changes in dollars, except for the final adjustment. Select a case to restore its assumptions.</p>
+      <p class="note">From ${latest.period} actuals. Quarterly changes in dollars, except for the final adjustment. Select a case to restore its assumptions.</p>
       <div class="sliders">${Object.entries(Model.drivers).map(([k,label])=>{
         const bound=Math.max(...Object.values(presets).map(s=>Math.abs(s[k])))*2;
         return `<label class="slider"><span class="row"><span>${label}</span><output for="input-${k}" id="value-${k}"></output></span>
           <input aria-label="${label}" type="range" min="${-bound}" max="${bound}" step="0.25" id="input-${k}"></label>`;
-      }).join('')}</div></div><div id="projection" aria-live="polite"></div></section>
-      <section><div class="row"><h2>Backtest</h2><div class="controls">
-        <select id="metric" aria-label="Backtest metric">${opts(['revenue','opex','net'].map(k=>[k,Model.lines[k]]),state.metric)}</select>
+      }).join('')}</div></div><div id="projection"></div></section>
+      <section><h2>Track record against “no change”</h2>
+      <p class="note">Each cell shows the base case’s average miss, then the average miss from repeating the last quarter. Samples are small: 15 to 18 forecasts each.</p>
+      ${record.html}</section>
+      <section><div class="row"><h2>Every past forecast</h2><div class="controls">
+        <select id="metric" aria-label="Backtest metric">${opts(metrics.map(k=>[k,Model.lines[k]]),state.metric)}</select>
         <select id="horizon" aria-label="Forecast horizon">${opts([1,2,3,4].map(h=>[h,h+' quarter'+(h===1?'':'s')+' ahead']),state.horizon)}</select></div></div>
       <div id="results" aria-live="polite"></div></section>`;
   projections();
@@ -230,7 +269,7 @@ function sources() {
   const r=rows[state.quarter];
   $('main').innerHTML=heading('Sources & method',`SEC Company Facts · ${data.company} · CIK ${String(data.cik).padStart(10,'0')}`)+
     `<section class="method">
-      <div><h3>Coverage</h3><p>The December 29, 2026 snapshot of hood-companyfacts.json is the only input. It provides ${rows.length} consecutive quarters from ${rows[0].period} through ${latest.period}. All monetary figures use USD millions.</p></div>
+      <div><h3>Coverage</h3><p>Every figure in the tables, charts and forecast comes from the December 29, 2026 snapshot of hood-companyfacts.json. The only exception is the Q2 to Q3 2026 explanation, read by hand from the two 10-Qs linked beside it. The snapshot provides ${rows.length} consecutive quarters from ${rows[0].period} through ${latest.period}. All monetary figures use USD millions.</p></div>
       <div><h3>Filing selection</h3><p>For each US GAAP tag and exact date span, use the latest filing, including amendments and later comparatives. Accession breaks date ties. Q4 equals full year less nine months. Q1 2020 equals six months less Q2. Filed standalone 2021 quarters sum to $1m above annual amounts for both tax and other nonoperating income.</p></div>
       <div><h3>Revenue and costs</h3><p>Remaining revenue equals total less net interest. The file lacks a consistent quarterly split by transaction type, including options and crypto. Customer contracts appear only where available. Remaining expenses equal total less the four displayed cost lines. A separate quarterly technology line is unavailable. Expensed share-based compensation excludes capitalized amounts and is already in expenses.</p></div>
       <div><h3>Earnings bridge</h3><p>Net income uses NetIncomeLoss. Net margin divides it by revenue. The bridge adds changes in revenue and other income and subtracts changes in expenses, tax and noncontrolling interest where tagged. Unclassified impact is the remaining difference. If either attribution tag is missing, the bridge combines attribution and the residual.</p></div>
@@ -281,9 +320,22 @@ function render() {
     if(a.hash==='#'+view) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
   }
+  document.title={overview:'Quarterly earnings',forecast:'Forecast',sources:'Sources & method'}[view]+' · Robinhood Markets';
   $('export').title={overview:'All actual quarters',forecast:'Current forecast and selected backtest',sources:'Selected quarter references'}[view];
   ({overview,forecast:forecastPage,sources})[view]();
 }
 $('export').onclick=download;
+$('skip').onclick=e=>{e.preventDefault();$('main').focus();};
+// Each chart is one tab stop. Arrow keys, Home and End move between its quarters.
+$('main').onkeydown=e=>{
+  const col=e.target.closest?.('.col');
+  if(!col) return;
+  const cols=[...col.parentNode.querySelectorAll('.col')],i=cols.indexOf(col);
+  const next={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:cols.length-1}[e.key];
+  if(next===undefined) return;
+  e.preventDefault();
+  const target=cols[Math.min(cols.length-1,Math.max(0,next))];
+  col.tabIndex=-1; target.tabIndex=0; target.focus();
+};
 window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);});
 render();
